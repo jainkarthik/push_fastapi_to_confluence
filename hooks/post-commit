@@ -1,0 +1,15 @@
+#!/bin/sh
+# Copy this file to .git/hooks/post-commit (and `chmod +x` on Unix) to push the
+# API docs to Confluence automatically after every commit.
+#
+# Assumes this tool lives at the root of the repo it's installed into. If it's
+# vendored into a subdirectory instead, add a `cd` to that path below.
+#
+# Runs only if openapi.json (or files affecting it) changed in the last commit;
+# remove the `git diff` guard below to push unconditionally.
+
+cd "$(git rev-parse --show-toplevel)" || exit 0
+
+if git diff --name-only HEAD~1 HEAD 2>/dev/null | grep -q "openapi.json"; then
+  python openapi_to_confluence.py
+fi
