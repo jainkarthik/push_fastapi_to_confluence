@@ -156,22 +156,8 @@ def type_str(spec: Dict[str, Any], schema: Optional[dict]) -> str:
 
 
 def compact_schema_json(schema: dict) -> str:
-    """Pretty-print a schema, shortening $ref paths to just the type name."""
-
-    def shorten(obj):
-        if isinstance(obj, dict):
-            out = {}
-            for k, v in obj.items():
-                if k == "$ref" and isinstance(v, str):
-                    out[k] = v.rsplit("/", 1)[-1]
-                else:
-                    out[k] = shorten(v)
-            return out
-        if isinstance(obj, list):
-            return [shorten(v) for v in obj]
-        return obj
-
-    return json.dumps(shorten(schema), indent=2, ensure_ascii=False)
+    """Pretty-print a schema without modifying $ref paths."""
+    return json.dumps(schema, indent=2, ensure_ascii=False)
 
 
 def get_json_schema(content: Optional[dict]) -> Optional[dict]:
@@ -273,9 +259,19 @@ def build_endpoint_blocks(spec: Dict[str, Any], path: str, method: str, op: dict
         blocks.append(Table(["Status", "Description"], rows))
 
         for status, rinfo in responses.items():
-            schema = get_json_schema((rinfo or {}).get("content"))
+            rinfo = rinfo or {}
+            schema = get_json_schema(rinfo.get("content"))
             if schema:
-                blocks.append(Expand(f"Response {status} schema", [CodeBlock(compact_schema_json(schema), "json")]))
+                sub_blocks: List[Block] = []
+                if rinfo.get("description"):
+                    sub_blocks.extend(markdown_lite(rinfo["description"]))
+                if schema:
+                    ftable = schema_fields_table(spec, schema)
+                    if ftable:
+                        sub_blocks.append(ftable)
+                    sub_blocks.append(CodeBlock(compact_schema_json(schema), "json"))
+                if sub_blocks:
+                    blocks.append(Expand(f"Response {status} schema", sub_blocks))
 
     blocks.append(Divider())
     return blocks
