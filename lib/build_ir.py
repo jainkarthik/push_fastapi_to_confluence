@@ -160,6 +160,72 @@ def compact_schema_json(schema: dict) -> str:
     return json.dumps(schema, indent=2, ensure_ascii=False)
 
 
+def generate_sample_value(spec: Dict[str, Any], schema: Optional[dict]) -> Any:
+    """Generate a sample value from a schema."""
+    if not schema:
+        return None
+
+    schema = schema or {}
+
+    if "$ref" in schema:
+        resolved, ref_name = deref(spec, schema)
+        return generate_sample_value(spec, resolved)
+
+    s_type = schema.get("type")
+
+    if schema.get("enum"):
+        return schema["enum"][0]
+
+    if s_type == "string":
+        if "examples" in schema and schema["examples"]:
+            return schema["examples"][0]
+        fmt = schema.get("format")
+        if fmt == "email":
+            return "user@example.com"
+        if fmt == "uuid":
+            return "550e8400-e29b-41d4-a716-446655440000"
+        if fmt == "date":
+            return "2024-01-15"
+        if fmt == "date-time":
+            return "2024-01-15T10:30:00Z"
+        title = schema.get("title", "").lower()
+        if "password" in title:
+            return "password123"
+        if "token" in title:
+            return "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        return "string"
+
+    if s_type == "integer":
+        return schema.get("default", 0)
+
+    if s_type == "number":
+        return schema.get("default", 0.0)
+
+    if s_type == "boolean":
+        return schema.get("default", True)
+
+    if s_type == "array":
+        items = schema.get("items", {})
+        return [generate_sample_value(spec, items)]
+
+    if s_type == "object":
+        props = schema.get("properties", {})
+        result = {}
+        for name, pschema in props.items():
+            result[name] = generate_sample_value(spec, pschema)
+        return result
+
+    if isinstance(s_type, list) and "null" in s_type:
+        non_null = [t for t in s_type if t != "null"]
+        if non_null:
+            schema_copy = dict(schema)
+            schema_copy["type"] = non_null[0]
+            return generate_sample_value(spec, schema_copy)
+        return None
+
+    return None
+
+
 def get_json_schema(content: Optional[dict]) -> Optional[dict]:
     if not content:
         return None
@@ -245,7 +311,8 @@ def build_endpoint_blocks(spec: Dict[str, Any], path: str, method: str, op: dict
             ftable = schema_fields_table(spec, schema)
             if ftable:
                 sub_blocks.append(ftable)
-            sub_blocks.append(CodeBlock(compact_schema_json(schema), "json"))
+            sample = generate_sample_value(spec, schema)
+            sub_blocks.append(CodeBlock(json.dumps(sample, indent=2, ensure_ascii=False), "json"))
         if sub_blocks:
             title = "Request Body" + (" (required)" if rb.get("required") else " (optional)")
             blocks.append(Expand(title, sub_blocks))
@@ -269,7 +336,8 @@ def build_endpoint_blocks(spec: Dict[str, Any], path: str, method: str, op: dict
                     ftable = schema_fields_table(spec, schema)
                     if ftable:
                         sub_blocks.append(ftable)
-                    sub_blocks.append(CodeBlock(compact_schema_json(schema), "json"))
+                    sample = generate_sample_value(spec, schema)
+                    sub_blocks.append(CodeBlock(json.dumps(sample, indent=2, ensure_ascii=False), "json"))
                 if sub_blocks:
                     blocks.append(Expand(f"Response {status} schema", sub_blocks))
 
